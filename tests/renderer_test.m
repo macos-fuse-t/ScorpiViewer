@@ -152,6 +152,34 @@ int main(int argc, const char **argv) {
         AssertIdle(renderer);
         assert([renderer valueForKey:@"texture"] == nil);
 
+        // Half-float swap-chain surfaces retain all channels when imported.
+        IOSurfaceRef halfSurface = IOSurfaceCreate((__bridge CFDictionaryRef)@{
+            (id)kIOSurfaceWidth: @16, (id)kIOSurfaceHeight: @16,
+            (id)kIOSurfaceBytesPerElement: @8, (id)kIOSurfaceBytesPerRow: @128,
+            (id)kIOSurfacePixelFormat: @((uint32_t)'RGhA')});
+        assert(halfSurface);
+        const uint16_t halfPixel[] = {0x4000, 0x3800, 0x3400, 0x3c00}; // 2, .5, .25, 1.
+        IOSurfaceLock(halfSurface, 0, NULL);
+        for (unsigned y = 0; y < 16; ++y)
+            for (unsigned x = 0; x < 16; ++x)
+                memcpy((uint8_t *)IOSurfaceGetBaseAddress(halfSurface) +
+                    y * IOSurfaceGetBytesPerRow(halfSurface) + x * sizeof(halfPixel),
+                    halfPixel, sizeof(halfPixel));
+        IOSurfaceUnlock(halfSurface, 0, NULL);
+        before = renderer.presentations;
+        [renderer updateDisplaySurfaceWithID:IOSurfaceGetID(halfSurface) width:16 height:16 format:10];
+        texture = [renderer valueForKey:@"texture"];
+        assert(texture && texture.pixelFormat == MTLPixelFormatRGBA16Float);
+        uint16_t halfReadback[4] = {0};
+        [texture getBytes:halfReadback bytesPerRow:sizeof(halfReadback)
+            fromRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0];
+        assert(memcmp(halfPixel, halfReadback, sizeof(halfPixel)) == 0);
+        Pump(0.15);
+        assert(renderer.presentations == before + 1);
+        AssertIdle(renderer);
+        [renderer stop];
+        CFRelease(halfSurface);
+
         view.delegate = nil;
         [window close];
         CFRelease(surface);

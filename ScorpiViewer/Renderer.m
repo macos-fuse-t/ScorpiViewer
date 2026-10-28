@@ -7,6 +7,8 @@ static MTLPixelFormat
 MetalPixelFormatForDisplaySurfaceFormat(int format)
 {
     switch (format) {
+    case 10: // DXGI_FORMAT_R16G16B16A16_FLOAT
+        return MTLPixelFormatRGBA16Float;
     case 24: // DXGI_FORMAT_R10G10B10A2_UNORM
         return MTLPixelFormatRGB10A2Unorm;
     case 28: // DXGI_FORMAT_R8G8B8A8_UNORM
