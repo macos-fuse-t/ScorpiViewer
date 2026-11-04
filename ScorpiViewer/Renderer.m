@@ -208,6 +208,16 @@ ScorpiScanoutTextureShape(struct Scanout scanout,
                              width:(int)width
                             height:(int)height
                             format:(int)format {
+    [self updateDisplaySurfaceWithID:surfaceID width:width height:height
+                       sourceWidth:width sourceHeight:height format:format];
+}
+
+- (void)updateDisplaySurfaceWithID:(uint64_t)surfaceID
+                            width:(int)width
+                           height:(int)height
+                      sourceWidth:(int)sourceWidth
+                     sourceHeight:(int)sourceHeight
+                           format:(int)format {
     dispatch_semaphore_wait(_renderSemaphore, DISPATCH_TIME_FOREVER);
 
     IOSurfaceRef surface = IOSurfaceLookup((IOSurfaceID)surfaceID);
@@ -222,8 +232,11 @@ ScorpiScanoutTextureShape(struct Scanout scanout,
     NSUInteger surfaceWidth = IOSurfaceGetWidth(surface);
     NSUInteger surfaceHeight = IOSurfaceGetHeight(surface);
     if (width <= 0 || height <= 0 ||
-        (NSUInteger)width > surfaceWidth ||
-        (NSUInteger)height > surfaceHeight ||
+        sourceWidth <= 0 || sourceHeight <= 0 ||
+        (NSUInteger)sourceWidth > surfaceWidth ||
+        (NSUInteger)sourceHeight > surfaceHeight ||
+        (NSUInteger)sourceWidth > ScorpiMaxTextureDimension2D ||
+        (NSUInteger)sourceHeight > ScorpiMaxTextureDimension2D ||
         (NSUInteger)width > ScorpiMaxTextureDimension2D ||
         (NSUInteger)height > ScorpiMaxTextureDimension2D) {
         NSLog(@"Invalid display surface descriptor id=%llu requested=%dx%d "
@@ -234,8 +247,11 @@ ScorpiScanoutTextureShape(struct Scanout scanout,
         dispatch_semaphore_signal(_renderSemaphore);
         return;
     }
-    descriptor.width = (NSUInteger)width;
-    descriptor.height = (NSUInteger)height;
+    // A cropped IOSurface texture view preserves its native row stride.
+    // The existing fullscreen draw scales it to the logical display; cursor
+    // coordinates and window sizing remain in that logical space.
+    descriptor.width = (NSUInteger)sourceWidth;
+    descriptor.height = (NSUInteger)sourceHeight;
     descriptor.usage = MTLTextureUsageShaderRead;
     descriptor.storageMode = MTLStorageModeShared;
 

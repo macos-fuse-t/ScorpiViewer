@@ -3,6 +3,7 @@
 #include <assert.h>
 
 static NSUInteger resizeRequests;
+static NSSize lastLogicalSize, lastSourceSize;
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
@@ -11,6 +12,14 @@ static NSUInteger resizeRequests;
 - (void)requestResize:(int)x y:(int)y { resizeRequests++; }
 @end
 @implementation Renderer
+- (void)updateDisplaySurfaceWithID:(uint64_t)surfaceID
+                            width:(int)width height:(int)height
+                      sourceWidth:(int)sourceWidth sourceHeight:(int)sourceHeight
+                           format:(int)format {
+    (void)surfaceID; (void)format;
+    lastLogicalSize = NSMakeSize(width, height);
+    lastSourceSize = NSMakeSize(sourceWidth, sourceHeight);
+}
 @end
 @implementation ViewerSessionClient
 @end
@@ -101,6 +110,32 @@ int main(void) {
         Pump();
         assert(NSEqualSizes(controller.view.bounds.size, NSMakeSize(640, 480)));
         assert(![controller preservesFullScreenFrame]);
+
+        // Source rectangles must neither resize the logical display nor
+        // remap the cursor to the smaller source texture.
+        ViewController *cropped = [[ViewController alloc] init];
+        cropped.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1024, 768)];
+        NSWindow *croppedWindow = [[NSWindow alloc]
+            initWithContentRect:cropped.view.frame styleMask:NSWindowStyleMaskBorderless
+            backing:NSBackingStoreBuffered defer:YES];
+        croppedWindow.contentView = cropped.view;
+        [cropped setValue:[[Renderer alloc] init] forKey:@"renderer"];
+        [cropped setDisplaySurface:@{@"surface_id": @4, @"width": @1024, @"height": @768,
+            @"source_width": @128, @"source_height": @96}];
+        assert(NSEqualSizes(lastLogicalSize, NSMakeSize(1024, 768)));
+        assert(NSEqualSizes(lastSourceSize, NSMakeSize(128, 96)));
+        assert(NSEqualSizes([cropped guestDisplaySize], NSMakeSize(1024, 768)));
+        Pump();
+        NSRect croppedFrame = croppedWindow.frame;
+        [cropped setDisplaySurface:@{@"surface_id": @4, @"width": @1024, @"height": @768,
+            @"source_width": @256, @"source_height": @48}];
+        assert(NSEqualSizes(lastSourceSize, NSMakeSize(256, 48)));
+        assert(NSEqualSizes([cropped guestDisplaySize], NSMakeSize(1024, 768)));
+        Pump();
+        assert(NSEqualRects(croppedFrame, croppedWindow.frame));
+        [cropped setDisplaySurface:@{@"surface_id": @4, @"width": @1024, @"height": @768}];
+        assert(NSEqualSizes(lastSourceSize, NSMakeSize(1024, 768)));
+        [cropped setValue:nil forKey:@"renderer"];
 
         // Protect frames before AppKit sets the fullscreen bit during entry.
         Transition(controller, window, NSWindowWillEnterFullScreenNotification);

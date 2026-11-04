@@ -46,6 +46,12 @@ struct CursorScanout
                              width:(int)width
                             height:(int)height
                             format:(int)format;
+- (void)updateDisplaySurfaceWithID:(uint64_t)surfaceID
+                             width:(int)width
+                            height:(int)height
+                       sourceWidth:(int)sourceWidth
+                      sourceHeight:(int)sourceHeight
+                            format:(int)format;
 - (void)clearDisplaySurface;
 - (void)stop;
 - (void) updateTexture;

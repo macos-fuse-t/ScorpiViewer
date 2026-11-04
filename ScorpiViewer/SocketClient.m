@@ -5,7 +5,10 @@
 //  Created by alex fishman on 18/01/2025.
 //
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdocumentation"
 #import <libwebsockets.h>
+#pragma clang diagnostic pop
 #import "SocketClient.h"
 #import <stdatomic.h>
 

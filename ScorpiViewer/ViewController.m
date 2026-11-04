@@ -432,10 +432,15 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     uint64_t surfaceID = [data[@"surface_id"] unsignedLongLongValue];
     int width = [data[@"width"] intValue];
     int height = [data[@"height"] intValue];
+    int sourceWidth = [data[@"source_width"] intValue];
+    int sourceHeight = [data[@"source_height"] intValue];
+    if (!sourceWidth) sourceWidth = width;
+    if (!sourceHeight) sourceHeight = height;
     int format = data[@"format"] ? [data[@"format"] intValue] :
         VIRTIO_GPU_FORMAT_B8G8R8A8_UNORM;
 
-    if (surfaceID == 0 || width <= 0 || height <= 0) {
+    if (surfaceID == 0 || width <= 0 || height <= 0 ||
+        sourceWidth <= 0 || sourceHeight <= 0) {
         NSLog(@"Invalid display surface id=%llu size=%dx%d",
               surfaceID, width, height);
         return;
@@ -452,6 +457,8 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     [_renderer updateDisplaySurfaceWithID:surfaceID
                                     width:width
                                    height:height
+                              sourceWidth:sourceWidth
+                             sourceHeight:sourceHeight
                                    format:format];
     [self updateGuestCursor];
 
@@ -596,7 +603,7 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     // Create a CGContext from the buffer
     CGContextRef context = CGBitmapContextCreate(
         rgba, width, height, 8, width * 4, colorSpace,
-        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
+        (CGBitmapInfo)kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
     );
 
     // Release color space
