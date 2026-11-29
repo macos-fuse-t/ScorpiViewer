@@ -15,6 +15,9 @@ static NSMutableArray<NSArray<NSNumber *> *> *sentScrolls;
 @end
 @implementation Renderer
 @end
+@implementation AudioClient
+- (void)stop {}
+@end
 @implementation ViewerSessionClient
 @end
 #pragma clang diagnostic pop

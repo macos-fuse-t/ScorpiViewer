@@ -17,6 +17,9 @@ static NSInteger eventWindowNumber;
 @end
 @implementation Renderer
 @end
+@implementation AudioClient
+- (void)stop {}
+@end
 @implementation ViewerSessionClient
 - (void)stop {}
 - (void)setFocused:(BOOL)focused clipboardEnabled:(BOOL)enabled {}

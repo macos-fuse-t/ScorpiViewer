@@ -295,6 +295,8 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				SCORPI_PROTOCOL_INCLUDE = "$(PROJECT_DIR)/../scorpi-hv/include";
+				HEADER_SEARCH_PATHS = ("$(inherited)", "$(SCORPI_PROTOCOL_INCLUDE)");
 				LIBRARY_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)",
@@ -306,6 +308,9 @@
 					"$(inherited)",
 					"-framework",
 					IOSurface,
+					"-framework",
+					AudioToolbox,
+					"-lcurl",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "org.fuse-t.ScorpiViewer";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -338,6 +343,8 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				SCORPI_PROTOCOL_INCLUDE = "$(PROJECT_DIR)/../scorpi-hv/include";
+				HEADER_SEARCH_PATHS = ("$(inherited)", "$(SCORPI_PROTOCOL_INCLUDE)");
 				LIBRARY_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)",
@@ -349,6 +356,9 @@
 					"$(inherited)",
 					"-framework",
 					IOSurface,
+					"-framework",
+					AudioToolbox,
+					"-lcurl",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "org.fuse-t.ScorpiViewer";
 				PRODUCT_NAME = "$(TARGET_NAME)";

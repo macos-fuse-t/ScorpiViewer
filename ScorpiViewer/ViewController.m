@@ -18,6 +18,7 @@
 #import <Foundation/Foundation.h>
 #import "SocketClient.h"
 #import "ViewerSessionClient.h"
+#import "AudioClient.h"
 #import "MouseLockController.h"
 #import "GuestCursorOverlay.h"
 
@@ -105,6 +106,7 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     BOOL _clipboardObserversInstalled;
     NSUInteger _menuTracking;
     ViewerSessionClient *_viewerSession;
+    AudioClient *_audio;
     MouseLockController *_mouseLock;
     BOOL _contextMenuMouseDown;
     BOOL _relativeMouseSupported;
@@ -209,6 +211,7 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
 - (void)updateViewerState:(NSNotification *)notification {
     if ([notification.name isEqualToString:NSWindowWillCloseNotification]) {
         _viewerClosed = YES;
+        [_audio stop];
         [_viewerSession stop];
         return;
     }
@@ -228,6 +231,10 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     if ([notification.name isEqualToString:NSMenuDidBeginTrackingNotification]) _menuTracking++;
     else if (_menuTracking > 0) _menuTracking--;
     [self viewerFocusChanged:notification];
+}
+
+- (IBAction)toggleAudio:(id)sender {
+    _audio.enabled = !_audio.enabled;
 }
 
 - (IBAction)toggleShareClipboard:(id)sender {
@@ -250,6 +257,10 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(toggleAudio:)) {
+        item.state = _audio.available && _audio.enabled ? NSControlStateValueOn : NSControlStateValueOff;
+        return _audio.available;
+    }
     if (item.action == @selector(toggleShareClipboard:)) {
         item.state = _clipboardEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(toggleUseMacShortcuts:)) {
@@ -471,6 +482,7 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
 
 - (void) onDisconnected {
     [_mouseLock invalidate];
+    [_audio stop];
     [_viewerSession stop];
     [self restoreHostCursor];
     [self releaseScanout];
@@ -1038,6 +1050,9 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     NSString *daemonSocket = ScorpiViewerOption(@"--daemon-socket", @"SCORPI_DAEMON_SOCKET");
     NSString *vmID = ScorpiViewerOption(@"--vm-id", @"SCORPI_VM_ID");
     if (daemonSocket.length > 0 && vmID.length > 0) {
+        [_audio stop];
+        _audio = [[AudioClient alloc] initWithDaemonSocket:daemonSocket vmID:vmID];
+        [_audio start];
         _viewerSession = [[ViewerSessionClient alloc] initWithSocket:daemonSocket vmID:vmID];
         [self updateViewerState:nil];
         [_viewerSession start];
@@ -1137,6 +1152,7 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     [_mouseLock invalidate];
     if (_keyboardMonitor)
         [NSEvent removeMonitor:_keyboardMonitor];
+    [_audio stop];
     [_viewerSession stop];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
