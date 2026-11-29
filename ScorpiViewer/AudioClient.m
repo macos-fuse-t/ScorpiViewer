@@ -124,7 +124,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
 }
 
 @implementation AudioClient {
-    NSString *_daemonPath, *_url;
+    NSString *_daemonPath, *_url, *_mutePreferenceKey;
     NSCondition *_condition;
     BOOL _running, _enabled;
     int _fd;
@@ -142,7 +142,8 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
         _url = [NSString stringWithFormat:@"http://localhost/v1/vms/%@/audio",
                 [vmID stringByAddingPercentEncodingWithAllowedCharacters:safe]];
         _fd = -1;
-        _enabled = YES;
+        _mutePreferenceKey = [@"ScorpiAudioMuted." stringByAppendingString:vmID];
+        _enabled = ![NSUserDefaults.standardUserDefaults boolForKey:_mutePreferenceKey];
         pthread_mutex_init(&_buffer.mutex, NULL);
     }
     return self;
@@ -167,6 +168,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
 - (void)setEnabled:(BOOL)value {
     [_condition lock];
     _enabled = value;
+    [NSUserDefaults.standardUserDefaults setBool:!value forKey:_mutePreferenceKey];
     if (!value) {
         if (_fd >= 0) {
             shutdown(_fd, SHUT_RDWR);
@@ -271,7 +273,8 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
     while (YES) {
         @autoreleasepool {
             [_condition lock];
-            while (_running && !_enabled) [_condition wait];
+            // A Viewer opened muted still needs to discover the device for the menu.
+            while (_running && !_enabled && _available) [_condition wait];
             BOOL running = _running;
             [_condition unlock];
             if (!running) return;
@@ -304,7 +307,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
             [_condition lock];
             _fd = -1;
             if (fd >= 0) close(fd);
-            if (_running && _enabled)
+            if (_running && (_enabled || !available))
                 [_condition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:available ? 0.5 : 3]];
             [_condition unlock];
         }
