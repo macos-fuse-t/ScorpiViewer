@@ -21,6 +21,9 @@ static NSSize lastLogicalSize, lastSourceSize;
     lastSourceSize = NSMakeSize(sourceWidth, sourceHeight);
 }
 @end
+@implementation AudioClient
+- (void)stop {}
+@end
 @implementation ViewerSessionClient
 @end
 #pragma clang diagnostic pop

@@ -651,6 +651,19 @@
                                     </items>
                                 </menu>
                             </menuItem>
+                            <menuItem title="Device" id="scp-dev-menu">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <menu key="submenu" title="Device" id="scp-dev-list">
+                                    <items>
+                                        <menuItem title="Audio" id="scp-aud-item">
+                                            <modifierMask key="keyEquivalentModifierMask"/>
+                                            <connections>
+                                                <action selector="toggleAudio:" target="Ady-hI-5gd" id="scp-aud-action"/>
+                                            </connections>
+                                        </menuItem>
+                                    </items>
+                                </menu>
+                            </menuItem>
                             <menuItem title="Window" id="aUF-d1-5bR">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <menu key="submenu" title="Window" systemMenu="window" id="Td7-aD-5lo">

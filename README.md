@@ -2,6 +2,10 @@
 This is a reference project for interacting with Scorpi frame buffer.  
 The communication socket name is hardcoded as "/tmp/vm_sock" in ViewController.m
 
+Viewer uses the public `scorpi/protocol/audio.h` header from the sibling
+`scorpi-hv/include` directory. For another checkout or an installed SDK, pass
+`SCORPI_PROTOCOL_INCLUDE=/path/to/include` to `xcodebuild`.
+
 Trackpad scrolling preserves precise deltas and macOS momentum. Ordinary mouse
 wheel events retain whole-detent scrolling. This requires a matching Scorpi
 hypervisor with the `scroll_event` command and USB tablet Resolution Multiplier
