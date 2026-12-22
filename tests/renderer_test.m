@@ -28,6 +28,10 @@ static NSString *shaderSource;
     id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:desc error:&error];
     assert(pipeline && !error);
     [self setValue:pipeline forKey:@"pipelineState"];
+    desc.fragmentFunction = [library newFunctionWithName:@"fragment_linear"];
+    pipeline = [device newRenderPipelineStateWithDescriptor:desc error:&error];
+    assert(pipeline && !error);
+    [self setValue:pipeline forKey:@"linearPipelineState"];
 }
 - (void)_updateTexture {
     ++_uploads;
@@ -174,6 +178,31 @@ int main(int argc, const char **argv) {
         [texture getBytes:halfReadback bytesPerRow:sizeof(halfReadback)
             fromRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0];
         assert(memcmp(halfPixel, halfReadback, sizeof(halfPixel)) == 0);
+
+        // FP16 surfaces hold linear scRGB; the 8-bit drawable must receive
+        // sRGB-encoded values, saturated: (2, .5, .25) -> (255, 188, 137).
+        MTLTextureDescriptor *targetDesc = [MTLTextureDescriptor
+            texture2DDescriptorWithPixelFormat:view.colorPixelFormat width:16 height:16 mipmapped:NO];
+        targetDesc.usage = MTLTextureUsageRenderTarget;
+        targetDesc.storageMode = MTLStorageModeShared;
+        id<MTLTexture> target = [device newTextureWithDescriptor:targetDesc];
+        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture = target;
+        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        id<MTLCommandBuffer> commands = [[device newCommandQueue] commandBuffer];
+        id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+        [encoder setRenderPipelineState:[renderer valueForKey:@"linearPipelineState"]];
+        [encoder setFragmentTexture:texture atIndex:0];
+        [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+        [encoder endEncoding];
+        [commands commit];
+        [commands waitUntilCompleted];
+        uint8_t encoded[4] = {0};
+        [target getBytes:encoded bytesPerRow:16 * 4 fromRegion:MTLRegionMake2D(8, 8, 1, 1) mipmapLevel:0];
+        assert(view.colorPixelFormat == MTLPixelFormatBGRA8Unorm);
+        assert(encoded[2] == 255 && abs(encoded[1] - 188) <= 1 &&
+               abs(encoded[0] - 137) <= 1 && encoded[3] == 255);
         Pump(0.15);
         assert(renderer.presentations == before + 1);
         AssertIdle(renderer);
@@ -183,6 +212,6 @@ int main(int argc, const char **argv) {
         view.delegate = nil;
         [window close];
         CFRelease(surface);
-        puts("renderer redraw test: PASS (idle, coalescing, repeated surfaces, resize, scanout and timer transitions)");
+        puts("renderer redraw test: PASS (idle, coalescing, repeated surfaces, resize, scanout and timer transitions, FP16 sRGB encoding)");
     }
 }

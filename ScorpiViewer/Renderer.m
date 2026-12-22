@@ -83,6 +83,8 @@ ScorpiScanoutTextureShape(struct Scanout scanout,
     id<MTLDevice> _device;
     id<MTLCommandQueue> _commandQueue;
     id<MTLRenderPipelineState> _pipelineState;
+    // Encodes linear (FP16 scRGB) surfaces for the 8-bit sRGB drawable.
+    id<MTLRenderPipelineState> _linearPipelineState;
     id<MTLTexture> _texture;
     id<MTLTexture> _nextTexture;  // Double buffer texture for safer updates
     IOSurfaceRef _displaySurface;
@@ -155,6 +157,11 @@ ScorpiScanoutTextureShape(struct Scanout scanout,
     _pipelineState = [_device newRenderPipelineStateWithDescriptor:pipelineDescriptor error:&error];
     if (!_pipelineState) {
         NSLog(@"Failed to create pipeline state: %@", error);
+    }
+    pipelineDescriptor.fragmentFunction = [library newFunctionWithName:@"fragment_linear"];
+    _linearPipelineState = [_device newRenderPipelineStateWithDescriptor:pipelineDescriptor error:&error];
+    if (!_linearPipelineState) {
+        NSLog(@"Failed to create linear pipeline state: %@", error);
     }
 }
 
@@ -396,7 +403,9 @@ ScorpiScanoutTextureShape(struct Scanout scanout,
     id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:passDescriptor];
 
     if (_shouldRender && _texture) {
-        [encoder setRenderPipelineState:_pipelineState];
+        const BOOL linear = _scanout.pixelFormat == 10; // DXGI R16G16B16A16_FLOAT
+        [encoder setRenderPipelineState:linear && _linearPipelineState ?
+            _linearPipelineState : _pipelineState];
         [encoder setVertexBuffer:_vertexBuffer offset:0 atIndex:BufferIndexMeshPositions];
         [encoder setFragmentTexture:_texture atIndex:TextureIndexColor];
         [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:_numVertices];
