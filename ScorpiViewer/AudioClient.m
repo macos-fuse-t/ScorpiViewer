@@ -1,63 +1,22 @@
 #import "AudioClient.h"
+#import "PlaybackBuffer.h"
 #import <scorpi/protocol/audio.h>
 #import <AudioToolbox/AudioToolbox.h>
 #include <curl/curl.h>
 #include <poll.h>
-#include <pthread.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
 
-typedef struct {
-    pthread_mutex_t mutex;
-    uint8_t bytes[8 * SCORPI_AUDIO_MAX_PCM];
-    size_t head, count;
-    bool primed;
-} PlaybackBuffer;
+_Static_assert(SCORPI_AUDIO_RATE == 1000 * PlaybackMillisecond, "playback buffer rate");
+_Static_assert(SCORPI_AUDIO_PLAYBACK_FRAME_BYTES == sizeof(PlaybackFrame), "playback buffer frame");
 
 static OSStatus render(void *context, AudioUnitRenderActionFlags *flags,
                        const AudioTimeStamp *time, UInt32 bus, UInt32 frames, AudioBufferList *list) {
-    PlaybackBuffer *buffer = context;
     AudioBuffer *out = &list->mBuffers[0];
-    size_t length = out->mDataByteSize, copied = 0;
-    if (pthread_mutex_trylock(&buffer->mutex) == 0) {
-        if (buffer->count >= 2 * SCORPI_AUDIO_MAX_PCM)
-            buffer->primed = true;
-        if (buffer->primed) {
-            copied = MIN(length, buffer->count);
-            size_t first = MIN(copied, sizeof(buffer->bytes) - buffer->head);
-            memcpy(out->mData, buffer->bytes + buffer->head, first);
-            memcpy((uint8_t *)out->mData + first, buffer->bytes, copied - first);
-            buffer->count -= copied;
-            buffer->head = (buffer->head + copied) % sizeof(buffer->bytes);
-            if (copied < length) buffer->primed = false;
-        }
-        pthread_mutex_unlock(&buffer->mutex);
-    }
-    memset((uint8_t *)out->mData + copied, 0, length - copied);
-    if (!copied) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+    if (!PlaybackBufferRead(context, out->mData, out->mDataByteSize / sizeof(PlaybackFrame)))
+        *flags |= kAudioUnitRenderAction_OutputIsSilence;
     return noErr;
-}
-
-static void flush(PlaybackBuffer *buffer) {
-    pthread_mutex_lock(&buffer->mutex);
-    buffer->head = buffer->count = 0;
-    buffer->primed = false;
-    pthread_mutex_unlock(&buffer->mutex);
-}
-
-static void enqueue(PlaybackBuffer *buffer, const uint8_t *pcm, size_t length) {
-    pthread_mutex_lock(&buffer->mutex);
-    size_t end = (buffer->head + buffer->count) % sizeof(buffer->bytes);
-    size_t first = MIN(length, sizeof(buffer->bytes) - end);
-    memcpy(buffer->bytes + end, pcm, first);
-    memcpy(buffer->bytes, pcm + first, length - first);
-    buffer->count += length;
-    if (buffer->count > sizeof(buffer->bytes)) {
-        buffer->head = (buffer->head + buffer->count) % sizeof(buffer->bytes);
-        buffer->count = sizeof(buffer->bytes);
-    }
-    pthread_mutex_unlock(&buffer->mutex);
 }
 
 static AudioUnit openOutput(PlaybackBuffer *buffer) {
@@ -109,6 +68,11 @@ static BOOL readBytes(int fd, void *out, size_t length, BOOL allowIdle) {
     return YES;
 }
 
+static BOOL readable(int fd, int milliseconds) {
+    struct pollfd pollfd = {fd, POLLIN, 0};
+    return poll(&pollfd, 1, milliseconds) != 0;
+}
+
 static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
     struct scorpi_audio_header h = scorpi_audio_encode(type, tag, 0, SCORPI_AUDIO_PLAYBACK, 0);
     const uint8_t *p = (const uint8_t *)&h;
@@ -144,12 +108,11 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
         _fd = -1;
         _mutePreferenceKey = [@"ScorpiAudioMuted." stringByAppendingString:vmID];
         _enabled = ![NSUserDefaults.standardUserDefaults boolForKey:_mutePreferenceKey];
-        pthread_mutex_init(&_buffer.mutex, NULL);
+        _buffer.lock = OS_UNFAIR_LOCK_INIT;
+        PlaybackBufferReset(&_buffer);
     }
     return self;
 }
-
-- (void)dealloc { pthread_mutex_destroy(&_buffer.mutex); }
 
 - (BOOL)available {
     [_condition lock];
@@ -175,7 +138,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
             // The worker still owns close(). Retire this session before a quick re-enable.
             _fd = -1;
         }
-        flush(&_buffer);
+        PlaybackBufferReset(&_buffer);
     }
     [_condition signal];
     [_condition unlock];
@@ -193,7 +156,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
     [_condition lock];
     if (!_running) {
         _running = YES;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [self run]; });
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{ [self run]; });
     }
     [_condition unlock];
 }
@@ -227,23 +190,28 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
         h.length || !(h.flags & SCORPI_AUDIO_PLAYBACK) || !sendControl(fd, SCORPI_AUDIO_SET_STATE, 1))
         return;
     AudioUnit unit = NULL;
-    uint32_t stream = 0, expectedFrame = 0;
+    uint32_t stream = 0;
     uint8_t pcm[SCORPI_AUDIO_MAX_PCM];
-    while (readBytes(fd, &h, sizeof(h), YES) && scorpi_audio_decode(&h)) {
-        uint32_t length = h.length, incoming = h.stream;
-        if (h.type == SCORPI_AUDIO_PLAYBACK_STATE && !length && h.tag == 1) {
-            if (incoming != stream) {
-                flush(&_buffer);
-                stream = incoming;
-                expectedFrame = 0;
-            }
-            if (stream && !unit) {
-                unit = openOutput(&_buffer);
-                if (!unit) { NSLog(@"Cannot start Mac audio output"); break; }
-            } else if (!stream && unit) {
+    while (YES) {
+        if (unit && !stream) {
+            // Windows ends a stream right after its last packet. Let the rest be
+            // heard, unless a new stream comes first and continues it.
+            for (int wait = 500; wait > 0 && !PlaybackBufferEnded(&_buffer) && !readable(fd, 5); wait -= 5);
+            if (!readable(fd, 0)) {
                 AudioOutputUnitStop(unit);
                 AudioComponentInstanceDispose(unit);
                 unit = NULL;
+                PlaybackBufferReset(&_buffer);
+            }
+        }
+        if (!readBytes(fd, &h, sizeof(h), YES) || !scorpi_audio_decode(&h)) break;
+        uint32_t length = h.length, incoming = h.stream;
+        if (h.type == SCORPI_AUDIO_PLAYBACK_STATE && !length && h.tag == 1) {
+            stream = incoming;
+            if (!stream) PlaybackBufferFinish(&_buffer);
+            if (stream && !unit) {
+                unit = openOutput(&_buffer);
+                if (!unit) { NSLog(@"Cannot start Mac audio output"); break; }
             }
         } else if (h.type == SCORPI_AUDIO_PLAYBACK_PCM) {
             if (!length || length > sizeof(pcm) || length % SCORPI_AUDIO_PLAYBACK_FRAME_BYTES)
@@ -251,12 +219,8 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
             if (!readBytes(fd, pcm, length, NO)) break;
             if (!stream || incoming != stream) continue;
             [_condition lock];
-            if (_running && _enabled && _fd == fd) {
-                uint32_t frame = h.tag;
-                if (frame != expectedFrame) flush(&_buffer);
-                expectedFrame = frame + length / SCORPI_AUDIO_PLAYBACK_FRAME_BYTES;
-                enqueue(&_buffer, pcm, length);
-            }
+            if (_running && _enabled && _fd == fd)
+                PlaybackBufferWrite(&_buffer, pcm, length / SCORPI_AUDIO_PLAYBACK_FRAME_BYTES);
             [_condition unlock];
         } else {
             break;
@@ -266,7 +230,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
         AudioOutputUnitStop(unit);
         AudioComponentInstanceDispose(unit);
     }
-    flush(&_buffer);
+    PlaybackBufferReset(&_buffer);
 }
 
 - (void)run {
