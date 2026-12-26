@@ -11,6 +11,10 @@ static NSString *text(NSDictionary *device, NSString *key) {
     return [value isKindOfClass:NSString.class] ? value : @"";
 }
 
+static NSString *plainName(NSDictionary *device) {
+    return text(device, @"name").length ? text(device, @"name") : text(device, @"id");
+}
+
 @implementation USBDevicesMenu {
     NSString *_socket, *_vmID;
     NSArray<NSDictionary *> *_devices;
@@ -81,6 +85,16 @@ static NSString *text(NSDictionary *device, NSString *key) {
     });
 }
 
+// Devices with the same name are told apart by their port, the end of "0951:1666:3-2".
+- (NSString *)nameOf:(NSDictionary *)device {
+    NSString *name = plainName(device);
+    NSUInteger same = 0;
+    for (NSDictionary *other in _devices)
+        same += [plainName(other) isEqual:name];
+    NSArray<NSString *> *parts = [text(device, @"id") componentsSeparatedByString:@":"];
+    return same < 2 || parts.count < 3 ? name : [NSString stringWithFormat:@"%@, Port %@", name, parts[2]];
+}
+
 // macOS keeps a view for each item of an open menu, so the items stay and only
 // what they show changes.
 - (void)setItemAt:(NSInteger)index title:(NSString *)title hint:(NSString *)hint
@@ -103,7 +117,7 @@ static NSString *text(NSDictionary *device, NSString *key) {
     NSInteger count = 0;
     for (NSDictionary *device in _devices) {
         NSString *identifier = text(device, @"id"), *state = text(device, @"state");
-        NSString *name = text(device, @"name").length ? text(device, @"name") : identifier;
+        NSString *name = [self nameOf:device];
         NSString *note = _changing[identifier], *hint = identifier;
         BOOL attached = [state isEqual:@"attached"];
         BOOL ours = attached && [text(device, @"vm_id") isEqual:_vmID];
@@ -135,7 +149,7 @@ static NSString *text(NSDictionary *device, NSString *key) {
 
 - (void)change:(NSDictionary *)device attach:(BOOL)attach {
     NSString *identifier = text(device, @"id"), *socket = _socket;
-    NSString *name = text(device, @"name").length ? text(device, @"name") : identifier;
+    NSString *name = [self nameOf:device];
     if (_changing[identifier]) return;
     _changing[identifier] = attach ? @"attaching" : @"detaching";
     [self rebuild];

@@ -115,6 +115,21 @@ int main(void) {
         // An open menu keeps its items.
         assert([menu.itemArray isEqual:items]);
 
+        // Two disks with the same name differ in their port.
+        [changes removeAllObjects];
+        changeStatus = 200;
+        listAnswer = @"{\"data\":{\"usb_devices\":["
+            "{\"id\":\"18a5:0480:3-1\",\"name\":\"USB DISK\",\"state\":\"attached\",\"vm_id\":\"vm_1\",\"vm\":\"dev\"},"
+            "{\"id\":\"18a5:0480:3-2\",\"name\":\"USB DISK\",\"state\":\"available\"},"
+            "{\"id\":\"0951:1666:1-1\",\"name\":\"Stick\",\"state\":\"available\"}]}}";
+        assert(eventually(^{ return (BOOL)(menu.numberOfItems == 3); }));
+        assert([menu.itemArray[0].title isEqual:@"USB DISK, Port 3-1"] && menu.itemArray[0].state == NSControlStateValueOn);
+        assert([menu.itemArray[1].title isEqual:@"USB DISK, Port 3-2"] && menu.itemArray[1].state == NSControlStateValueOff);
+        assert([menu.itemArray[2].title isEqual:@"Stick"]);
+        click(menu.itemArray[0]);
+        assert(eventually(^{ return (BOOL)(changes.count == 1 && menu.itemArray[0].enabled); }));
+        assert([changes isEqual:@[@"DELETE /v1/vms/vm_1/usb/18a5:0480:3-1"]]);
+
         // The open menu follows the devices.
         listAnswer = @"{\"data\":{\"usb_devices\":[]}}";
         assert(eventually(^{ return (BOOL)(menu.numberOfItems == 1 && [menu.itemArray[0].title isEqual:@"No USB Devices"]); }));
