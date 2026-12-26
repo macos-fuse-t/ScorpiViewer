@@ -81,48 +81,48 @@ static NSString *text(NSDictionary *device, NSString *key) {
     });
 }
 
-- (void)addNote:(NSString *)title {
-    NSMenuItem *item = [_menuItem.submenu addItemWithTitle:title action:nil keyEquivalent:@""];
-    item.enabled = NO;
+// macOS keeps a view for each item of an open menu, so the items stay and only
+// what they show changes.
+- (void)setItemAt:(NSInteger)index title:(NSString *)title hint:(NSString *)hint
+           device:(NSDictionary *)device action:(SEL)action checked:(BOOL)checked enabled:(BOOL)enabled {
+    NSMenu *menu = _menuItem.submenu;
+    BOOL added = index >= menu.numberOfItems;
+    NSMenuItem *item = added ? [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:@""]
+                             : [menu itemAtIndex:index];
+    item.title = title;
+    item.toolTip = hint;
+    item.representedObject = device;
+    item.target = action ? self : nil;
+    item.action = action;
+    item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
+    item.enabled = enabled;
+    if (added) [menu addItem:item];
 }
 
 - (void)rebuild {
-    NSMenu *menu = _menuItem.submenu;
-    BOOL macHasOne = NO;
-    [menu removeAllItems];
+    NSInteger count = 0;
     for (NSDictionary *device in _devices) {
         NSString *identifier = text(device, @"id"), *state = text(device, @"state");
         NSString *name = text(device, @"name").length ? text(device, @"name") : identifier;
-        NSString *note = _changing[identifier];
+        NSString *note = _changing[identifier], *hint = identifier;
         BOOL attached = [state isEqual:@"attached"];
         BOOL ours = attached && [text(device, @"vm_id") isEqual:_vmID];
         BOOL usable = !note && (ours || [state isEqual:@"available"]);
         if (!note && attached && !ours)
             note = [NSString stringWithFormat:@"in use by %@", text(device, @"vm")];
         if (!attached && ![state isEqual:@"available"]) {
-            macHasOne = YES;
             note = note ?: @"in use by this Mac";
+            hint = @"To use this device in a VM, choose “Use with Scorpi” for it in the menu bar, under Virtual Machine Accessories";
         }
-        NSMenuItem *item = [menu addItemWithTitle:note ? [NSString stringWithFormat:@"%@ (%@)", name, note] : name
-                                           action:ours ? @selector(detach:) : @selector(attach:)
-                                    keyEquivalent:@""];
-        item.target = self;
-        item.representedObject = device;
-        item.toolTip = identifier;
-        item.state = ours ? NSControlStateValueOn : NSControlStateValueOff;
-        item.enabled = usable;
+        [self setItemAt:count++ title:note ? [NSString stringWithFormat:@"%@ (%@)", name, note] : name
+                   hint:hint device:device action:ours ? @selector(detach:) : @selector(attach:)
+                checked:ours enabled:usable];
     }
-    if (_problem)
-        [self addNote:_problem];
-    else if (!_devices)
-        [self addNote:@"Looking for Devices…"];
-    else if (!_devices.count)
-        [self addNote:@"No USB Devices"];
-    if (macHasOne) {
-        [menu addItem:NSMenuItem.separatorItem];
-        [self addNote:@"To use a device of this Mac, choose “Use with Scorpi” for it"];
-        [self addNote:@"in the menu bar, under Virtual Machine Accessories"];
-    }
+    NSString *message = _problem ?: !_devices ? @"Looking for Devices…" : !_devices.count ? @"No USB Devices" : nil;
+    if (message)
+        [self setItemAt:count++ title:message hint:nil device:nil action:nil checked:NO enabled:NO];
+    NSMenu *menu = _menuItem.submenu;
+    while (menu.numberOfItems > count) [menu removeItemAtIndex:menu.numberOfItems - 1];
 }
 
 - (void)attach:(NSMenuItem *)item {

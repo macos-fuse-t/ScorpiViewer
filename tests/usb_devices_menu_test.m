@@ -89,13 +89,13 @@ int main(void) {
             problem = [NSString stringWithFormat:@"%@: %@", title, message];
         };
         [usb menuWillOpen:menu];
-        assert(eventually(^{ return (BOOL)(menu.numberOfItems == 7); }));
+        assert(eventually(^{ return (BOOL)(menu.numberOfItems == 4); }));
         NSArray<NSMenuItem *> *items = menu.itemArray;
         assert([items[0].title isEqual:@"Stick"] && items[0].enabled && items[0].state == NSControlStateValueOff);
         assert([items[1].title isEqual:@"Mouse"] && items[1].enabled && items[1].state == NSControlStateValueOn);
         assert([items[2].title isEqual:@"Token (in use by other)"] && !items[2].enabled && items[2].state == NSControlStateValueOff);
         assert([items[3].title isEqual:@"05ac:12a8 (in use by this Mac)"] && !items[3].enabled);
-        assert(items[4].separatorItem && !items[5].enabled && !items[6].enabled);
+        assert([items[3].toolTip containsString:@"Use with Scorpi"] && [items[0].toolTip isEqual:@"0951:1666"]);
 
         // Attach. The item cannot be chosen twice.
         changeAnswer = @"{\"data\":{\"usb_device\":{\"id\":\"0951:1666\",\"state\":\"attached\"}}}";
@@ -112,6 +112,8 @@ int main(void) {
         assert(eventually(^{ return (BOOL)(problem != nil); }));
         assert([problem isEqual:@"Cannot detach Mouse: not now"]);
         assert([changes isEqual:@[@"DELETE /v1/vms/vm_1/usb/3151:3020"]]);
+        // An open menu keeps its items.
+        assert([menu.itemArray isEqual:items]);
 
         // The open menu follows the devices.
         listAnswer = @"{\"data\":{\"usb_devices\":[]}}";
