@@ -12,6 +12,8 @@
 @implementation AudioClient
 - (void)stop {}
 @end
+@implementation USBDevicesMenu
+@end
 @implementation ViewerSessionClient
 @end
 #pragma clang diagnostic pop

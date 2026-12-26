@@ -1,8 +1,8 @@
 #import "AudioClient.h"
+#import "DaemonRequest.h"
 #import "PlaybackBuffer.h"
 #import <scorpi/protocol/audio.h>
 #import <AudioToolbox/AudioToolbox.h>
-#include <curl/curl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -40,14 +40,6 @@ static AudioUnit openOutput(PlaybackBuffer *buffer) {
         return NULL;
     }
     return unit;
-}
-
-static size_t collectResponse(char *ptr, size_t size, size_t count, void *context) {
-    NSMutableData *data = (__bridge NSMutableData *)context;
-    size_t bytes = size * count;
-    if (bytes > 4096 - data.length) return 0;
-    [data appendBytes:ptr length:bytes];
-    return bytes;
 }
 
 // A frame can span multiple reads, including when the VM and speakers are idle.
@@ -88,7 +80,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
 }
 
 @implementation AudioClient {
-    NSString *_daemonPath, *_url, *_mutePreferenceKey;
+    NSString *_daemonPath, *_path, *_mutePreferenceKey;
     NSCondition *_condition;
     BOOL _running, _enabled;
     int _fd;
@@ -101,10 +93,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
     if ((self = [super init])) {
         _condition = [NSCondition new];
         _daemonPath = [path copy];
-        NSCharacterSet *safe = [NSCharacterSet characterSetWithCharactersInString:
-                                @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-."];
-        _url = [NSString stringWithFormat:@"http://localhost/v1/vms/%@/audio",
-                [vmID stringByAddingPercentEncodingWithAllowedCharacters:safe]];
+        _path = ScorpiDaemonVMPath(vmID, @"/audio");
         _fd = -1;
         _mutePreferenceKey = [@"ScorpiAudioMuted." stringByAppendingString:vmID];
         _enabled = ![NSUserDefaults.standardUserDefaults boolForKey:_mutePreferenceKey];
@@ -162,25 +151,7 @@ static BOOL sendControl(int fd, uint32_t type, uint32_t tag) {
 }
 
 - (NSDictionary *)discover {
-    CURL *curl = curl_easy_init();
-    if (!curl) return nil;
-    NSMutableData *body = [NSMutableData data];
-    curl_easy_setopt(curl, CURLOPT_URL, _url.UTF8String);
-    curl_easy_setopt(curl, CURLOPT_UNIX_SOCKET_PATH, _daemonPath.fileSystemRepresentation);
-    curl_easy_setopt(curl, CURLOPT_PROXY, "");
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 1500L);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, collectResponse);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, (__bridge void *)body);
-    CURLcode result = curl_easy_perform(curl);
-    long status = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-    curl_easy_cleanup(curl);
-    if (result != CURLE_OK || status != 200) return nil;
-    id envelope = [NSJSONSerialization JSONObjectWithData:body options:0 error:nil];
-    if (![envelope isKindOfClass:NSDictionary.class]) return nil;
-    id data = envelope[@"data"];
-    return [data isKindOfClass:NSDictionary.class] ? data : nil;
+    return ScorpiDaemonRequest(_daemonPath, @"GET", _path, nil, 1.5, NULL);
 }
 
 - (void)playSession:(int)fd {

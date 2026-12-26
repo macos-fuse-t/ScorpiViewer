@@ -21,6 +21,7 @@
 #import "AudioClient.h"
 #import "MouseLockController.h"
 #import "GuestCursorOverlay.h"
+#import "USBDevicesMenu.h"
 
 #define VM_SOCK_NAME    @"/tmp/vm_sock"
 #define VIRTIO_GPU_FORMAT_B8G8R8A8_UNORM 1
@@ -107,6 +108,7 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     NSUInteger _menuTracking;
     ViewerSessionClient *_viewerSession;
     AudioClient *_audio;
+    USBDevicesMenu *_usbDevices;
     MouseLockController *_mouseLock;
     BOOL _contextMenuMouseDown;
     BOOL _relativeMouseSupported;
@@ -231,6 +233,25 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
     if ([notification.name isEqualToString:NSMenuDidBeginTrackingNotification]) _menuTracking++;
     else if (_menuTracking > 0) _menuTracking--;
     [self viewerFocusChanged:notification];
+}
+
+- (void)installUSBDevicesMenuWithSocket:(NSString *)socket vmID:(NSString *)vmID {
+    // Older versions of macOS have no way to give a USB device to a VM.
+    if (@available(macOS 27.0, *)) {
+        NSMenu *deviceMenu = [NSApp.mainMenu itemWithTitle:@"Device"].submenu;
+        if (_usbDevices) [_usbDevices.menuItem.menu removeItem:_usbDevices.menuItem];
+        _usbDevices = [[USBDevicesMenu alloc] initWithDaemonSocket:socket vmID:vmID];
+        __weak ViewController *weakSelf = self;
+        _usbDevices.errorHandler = ^(NSString *title, NSString *message) {
+            NSWindow *window = weakSelf.view.window;
+            if (!window) return;
+            NSAlert *alert = [NSAlert new];
+            alert.messageText = title;
+            alert.informativeText = message;
+            [alert beginSheetModalForWindow:window completionHandler:nil];
+        };
+        [deviceMenu addItem:_usbDevices.menuItem];
+    }
 }
 
 - (IBAction)toggleAudio:(id)sender {
@@ -1060,6 +1081,7 @@ static NSString *ScorpiViewerOption(NSString *flag, NSString *environmentName) {
         [_audio stop];
         _audio = [[AudioClient alloc] initWithDaemonSocket:daemonSocket vmID:vmID];
         [_audio start];
+        [self installUSBDevicesMenuWithSocket:daemonSocket vmID:vmID];
         _viewerSession = [[ViewerSessionClient alloc] initWithSocket:daemonSocket vmID:vmID];
         [self updateViewerState:nil];
         [_viewerSession start];

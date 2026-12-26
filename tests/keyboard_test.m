@@ -20,6 +20,8 @@ static NSInteger eventWindowNumber;
 @implementation AudioClient
 - (void)stop {}
 @end
+@implementation USBDevicesMenu
+@end
 @implementation ViewerSessionClient
 - (void)stop {}
 - (void)setFocused:(BOOL)focused clipboardEnabled:(BOOL)enabled {}
